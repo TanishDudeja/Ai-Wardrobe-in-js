@@ -2,15 +2,25 @@ const express = require('express');
 const router = express.Router();
 const { createClient } = require('@supabase/supabase-js');
 
-const supabaseUrl = process.env.SUPABASE_URL;
-const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+const getSupabaseAdmin = () => {
+  const supabaseUrl = process.env.SUPABASE_URL;
+  const serviceKey = 
+    process.env.SUPABASE_SERVICE_ROLE_KEY ||
+    process.env.SUPABASE_SERVICE_KEY ||
+    process.env.SUPABASE_SECRET_KEY ||
+    process.env.SUPABASE_ADMIN_KEY;
 
-let supabaseAdmin = null;
-if (supabaseUrl && serviceKey) {
-  supabaseAdmin = createClient(supabaseUrl, serviceKey, {
-    auth: { autoRefreshToken: false, persistSession: false }
-  });
-}
+  if (!supabaseUrl || !serviceKey) return null;
+
+  try {
+    return createClient(supabaseUrl, serviceKey, {
+      auth: { autoRefreshToken: false, persistSession: false }
+    });
+  } catch (err) {
+    console.error('Failed to create Supabase admin client:', err.message);
+    return null;
+  }
+};
 
 // @desc    Register a new user with instant pre-confirmed email
 // @route   POST /api/auth/register
@@ -23,8 +33,12 @@ router.post('/register', async (req, res) => {
       return res.status(400).json({ message: 'Email and password are required' });
     }
 
+    const supabaseAdmin = getSupabaseAdmin();
     if (!supabaseAdmin) {
-      return res.status(500).json({ message: 'Supabase admin client not initialized' });
+      return res.status(503).json({ 
+        message: 'Supabase admin client not initialized. Please set SUPABASE_SERVICE_ROLE_KEY in your deployment environment variables.',
+        code: 'SUPABASE_ADMIN_NOT_CONFIGURED'
+      });
     }
 
     const { data, error } = await supabaseAdmin.auth.admin.createUser({
@@ -60,8 +74,12 @@ router.post('/login', async (req, res) => {
       return res.status(400).json({ message: 'Email and password are required' });
     }
 
+    const supabaseAdmin = getSupabaseAdmin();
     if (!supabaseAdmin) {
-      return res.status(500).json({ message: 'Supabase admin client not initialized' });
+      return res.status(503).json({ 
+        message: 'Supabase admin client not initialized. Please set SUPABASE_SERVICE_ROLE_KEY in your deployment environment variables.',
+        code: 'SUPABASE_ADMIN_NOT_CONFIGURED'
+      });
     }
 
     const { data, error } = await supabaseAdmin.auth.signInWithPassword({

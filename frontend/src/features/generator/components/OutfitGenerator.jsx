@@ -156,52 +156,52 @@ const OutfitGenerator = () => {
   // Determine current contextual styles based on occasion
   const currentStyles = (occasion && OCCASION_STYLES[occasion]) || OCCASION_STYLES['Business Meeting'];
 
-  // Determine the best upper-body garment from the generated outfit
+  // Determine the best upper-body garment from the generated outfit (never returns a bottom item)
   const getTopGarment = (outfit) => {
     if (!Array.isArray(outfit) || outfit.length === 0) return null;
     const UPPER_BODY_CATEGORIES = ['tops', 'top', 'shirt', 'tshirt', 't-shirt', 'jacket', 'hoodie', 'outerwear', 'blouse', 'sweater'];
+    const LOWER_BODY_CATEGORIES = ['bottoms', 'bottom', 'pants', 'trousers', 'jeans', 'shorts', 'skirt'];
     const UPPER_BODY_KEYWORDS = ['shirt', 'tshirt', 't-shirt', 'tee', 'top', 'jacket', 'hoodie', 'blouse', 'sweater', 'cardigan', 'coat'];
-    
-    // 1. First try to match by category field (most reliable)
-    const byCategory = outfit.find(item => 
+
+    // 1. First match explicitly by category field
+    const byCategory = outfit.find(item =>
       UPPER_BODY_CATEGORIES.includes(item?.category?.toLowerCase())
     );
     if (byCategory) return byCategory;
 
-    // 2. Fall back to name keyword matching
+    // 2. Fall back to name keyword matching only for items not categorized as bottoms
     const byName = outfit.find(item =>
+      !LOWER_BODY_CATEGORIES.includes(item?.category?.toLowerCase()) &&
       UPPER_BODY_KEYWORDS.some(kw => item?.name?.toLowerCase().includes(kw))
     );
-    if (byName) return byName;
-
-    // 3. Last resort: return first item
-    return outfit[0];
+    return byName || null;
   };
 
-  // Determine the best lower-body garment from the generated outfit
+  // Determine the best lower-body garment from the generated outfit (never duplicates the top item)
   const getBottomGarment = (outfit) => {
     if (!Array.isArray(outfit) || outfit.length === 0) return null;
+    const UPPER_BODY_CATEGORIES = ['tops', 'top', 'shirt', 'tshirt', 't-shirt', 'jacket', 'hoodie', 'outerwear', 'blouse', 'sweater'];
     const LOWER_BODY_CATEGORIES = ['bottoms', 'bottom', 'pants', 'trousers', 'jeans', 'shorts', 'skirt'];
     const LOWER_BODY_KEYWORDS = ['pant', 'pants', 'trouser', 'trousers', 'jeans', 'jean', 'shorts', 'short', 'skirt', 'chinos', 'joggers', 'slacks'];
 
     const top = getTopGarment(outfit);
+    const candidates = outfit.filter(item =>
+      item !== top && (!top?._id || item?._id !== top._id)
+    );
+    if (candidates.length === 0) return null;
 
-    // Filter candidate bottoms excluding the chosen top piece if possible
-    const candidates = outfit.length > 1 ? outfit.filter(item => item !== top && item?._id !== top?._id) : outfit;
-
-    // 1. First try category match
+    // 1. First match explicitly by category field
     const byCategory = candidates.find(item =>
       LOWER_BODY_CATEGORIES.includes(item?.category?.toLowerCase())
     );
     if (byCategory) return byCategory;
 
-    // 2. Fall back to name keyword matching
+    // 2. Fall back to name keyword matching only for items not categorized as tops
     const byName = candidates.find(item =>
+      !UPPER_BODY_CATEGORIES.includes(item?.category?.toLowerCase()) &&
       LOWER_BODY_KEYWORDS.some(kw => item?.name?.toLowerCase().includes(kw))
     );
-    if (byName) return byName;
-
-    return candidates[0] !== top ? candidates[0] : (outfit.length > 1 ? outfit[1] : null);
+    return byName || null;
   };
 
   useEffect(() => {
@@ -351,14 +351,18 @@ const OutfitGenerator = () => {
       timeout = setTimeout(() => controller.abort(), 180000); // 3 min for two passes
 
       // 1. Identify clothing items from outfit using unified helpers
-      const topItem = getTopGarment(generatedOutfit) || generatedOutfit[0];
+      const topItem = getTopGarment(generatedOutfit);
       const bottomItem = getBottomGarment(generatedOutfit);
+
+      if (!topItem && !bottomItem) {
+        throw new Error('No top or bottom garment found in this look.');
+      }
 
       let finalResult = null;
       let latestEntitlement = null;
 
-      // PASS 1: Upper body (or selected single garment)
-      if (tryOnTarget === 'bottom' && bottomItem) {
+      // PASS 1: Upper body (or lower-only if user requested bottom or only a bottom exists)
+      if (bottomItem && (!topItem || tryOnTarget === 'bottom')) {
         setTryOnStep('Applying lower garment to your photo...');
         const formData = new FormData();
         formData.append('modelImage', vtonFile);
@@ -810,7 +814,8 @@ const OutfitGenerator = () => {
                               </div>
                             ) : (
                               <div className="rounded-3xl border-2 border-dashed border-gray-200 flex flex-col items-center justify-center p-6 text-center text-gray-400">
-                                <p className="text-xs">No top item</p>
+                                <p className="text-xs font-semibold text-gray-500">No matching top in closet</p>
+                                <p className="text-[11px] mt-1">Upload a shirt or top to complete this look.</p>
                               </div>
                             )}
 
@@ -829,7 +834,8 @@ const OutfitGenerator = () => {
                               </div>
                             ) : (
                               <div className="rounded-3xl border-2 border-dashed border-gray-200 flex flex-col items-center justify-center p-6 text-center text-gray-400">
-                                <p className="text-xs">No second item</p>
+                                <p className="text-xs font-semibold text-gray-500">No matching bottom in closet</p>
+                                <p className="text-[11px] mt-1">Upload pants or bottoms to complete this look.</p>
                               </div>
                             )}
                           </>
@@ -1128,7 +1134,7 @@ const OutfitGenerator = () => {
                         className="w-full h-full object-contain bg-white rounded-3xl shadow-lg"
                       />
                     </motion.div>
-                    <p className="text-xs text-center text-gray-400">Powered by Kwai-Kolors Virtual Try-On</p>
+                    <p className="text-xs text-center text-gray-400">Powered by IDM-VTON & OOTDiffusion</p>
                   </div>
                 ) : (
                   <div className="flex-1 flex items-center justify-center">
@@ -1147,7 +1153,7 @@ const OutfitGenerator = () => {
                     <div className="w-16 h-16 border-4 border-gray-200 border-t-primary rounded-full animate-spin mb-4"></div>
                     <p className="font-bold text-primary">{tryOnStep || 'AI is working...'}</p>
                     <p className="text-sm text-gray-500 mt-2 text-center max-w-xs">
-                      Stitching outfit garments with Kwai-Kolors diffusion. Hang tight!
+                      Stitching outfit garments with IDM-VTON / OOTDiffusion. Hang tight!
                     </p>
                   </div>
                 )}

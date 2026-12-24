@@ -42,7 +42,7 @@ const HorizontalScrollCarousel = () => {
             <div className="absolute inset-0 bg-gradient-to-t from-black/80 to-transparent"></div>
             <div className="absolute bottom-0 p-10 text-white">
               <h3 className="text-4xl font-bold mb-4">3. Styling & Virtual Try-On</h3>
-              <p className="text-lg text-neutral-300">Groq LPUs explain why each look works, and multi-engine AI diffusion (Kwai-Kolors, IDM-VTON, OOTDiffusion) lets you preview full outfits on yourself.</p>
+              <p className="text-lg text-neutral-300">Groq LPUs explain why each look works, and multi-engine AI diffusion (IDM-VTON & OOTDiffusion) lets you preview full outfits on yourself.</p>
             </div>
           </div>
 

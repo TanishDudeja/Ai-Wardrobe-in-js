@@ -430,67 +430,74 @@ const generateTryOn = async (req, res) => {
     console.log(`Starting VTON try-on: garment="${finalGarmentName}", type=${clothType}, humanUrl=${humanImageUrl.slice(0, 40)}...`);
 
     let hfImageUrl = null;
+    const hfOptions = process.env.HF_TOKEN ? { token: process.env.HF_TOKEN } : {};
+    const engineErrors = [];
 
-    // 1. Primary Engine: Kwai-Kolors Virtual Try-On (Dedicated cluster, zero ZeroGPU quota limit)
-    try {
-      console.log('Attempting Kwai-Kolors Virtual Try-On...');
-      const app = await client('Kwai-Kolors/Kolors-Virtual-Try-On');
-      const result = await app.predict(2, [
-        handle_file(humanImageUrl),
-        handle_file(finalGarmentUrl),
-        0,
-        true
-      ]);
-      const resItem = result?.data?.[0];
-      if (resItem?.url) {
-        hfImageUrl = resItem.url;
-      } else if (typeof resItem === 'string') {
-        hfImageUrl = resItem;
-      }
-      if (hfImageUrl) {
-        console.log('Kwai-Kolors generated successfully!');
-      }
-    } catch (kolorsErr) {
-      console.warn('Kwai-Kolors failed, using fallback:', kolorsErr.message);
-    }
+    const extractOotdUrl = (hfImage) => {
+      if (Array.isArray(hfImage) && hfImage[0]?.image?.url) return hfImage[0].image.url;
+      if (hfImage?.url) return hfImage.url;
+      if (typeof hfImage === 'string') return hfImage;
+      return null;
+    };
 
-    // 2. Fallback Engine: IDM-VTON / OOTDiffusion
-    if (!hfImageUrl) {
-      const hfOptions = process.env.HF_TOKEN ? { hf_token: process.env.HF_TOKEN } : {};
-      if (clothType === 'lower') {
-        console.log('Fallback: Using OOTDiffusion for lower-body garment...');
+    if (clothType === 'lower' || clothType === 'overall') {
+      // Lower-body / dress: OOTDiffusion (/process_dc)
+      try {
+        console.log(`Attempting OOTDiffusion (${clothType})...`);
         const app = await client('levihsu/OOTDiffusion', hfOptions);
         const result = await app.predict('/process_dc', [
           handle_file(humanImageUrl),
           handle_file(finalGarmentUrl),
-          'Lower-body',
+          clothType === 'overall' ? 'Dress' : 'Lower-body',
           1, 20, 2, -1
         ]);
-        const hfImage = result?.data?.[0];
-        if (Array.isArray(hfImage) && hfImage[0]?.image?.url) {
-          hfImageUrl = hfImage[0].image.url;
-        } else if (hfImage?.url) {
-          hfImageUrl = hfImage.url;
-        } else if (typeof hfImage === 'string') {
-          hfImageUrl = hfImage;
-        }
-      } else {
-        console.log('Fallback: Using IDM-VTON for upper-body garment...');
+        hfImageUrl = extractOotdUrl(result?.data?.[0]);
+        if (hfImageUrl) console.log('OOTDiffusion generated successfully!');
+      } catch (ootdErr) {
+        engineErrors.push(`OOTDiffusion: ${ootdErr.message}`);
+        console.warn('OOTDiffusion failed:', ootdErr.message);
+      }
+    } else {
+      // Upper-body 1. Primary: yisol/IDM-VTON (verified live /tryon endpoint)
+      try {
+        console.log('Attempting IDM-VTON for upper-body garment...');
         const garmentDescription = finalGarmentName || 'A fashionable piece of clothing';
         const app = await client('yisol/IDM-VTON', hfOptions);
         const result = await app.predict('/tryon', [
           { background: handle_file(humanImageUrl), layers: [], composite: null },
           handle_file(finalGarmentUrl),
           garmentDescription,
-          true, false, 30, 42
+          true, false, 20, 42
         ]);
         const hfImage = result?.data?.[0];
         hfImageUrl = hfImage?.url || (typeof hfImage === 'string' ? hfImage : null);
+        if (hfImageUrl) console.log('IDM-VTON generated successfully!');
+      } catch (idmErr) {
+        engineErrors.push(`IDM-VTON: ${idmErr.message}`);
+        console.warn('IDM-VTON failed, trying OOTDiffusion /process_hd fallback:', idmErr.message);
+      }
+
+      // Upper-body 2. Fallback: levihsu/OOTDiffusion (/process_hd)
+      if (!hfImageUrl) {
+        try {
+          console.log('Fallback: Attempting OOTDiffusion (/process_hd) for upper-body...');
+          const app = await client('levihsu/OOTDiffusion', hfOptions);
+          const result = await app.predict('/process_hd', [
+            handle_file(humanImageUrl),
+            handle_file(finalGarmentUrl),
+            1, 20, 2, -1
+          ]);
+          hfImageUrl = extractOotdUrl(result?.data?.[0]);
+          if (hfImageUrl) console.log('OOTDiffusion (/process_hd) generated successfully!');
+        } catch (ootdHdErr) {
+          engineErrors.push(`OOTDiffusion: ${ootdHdErr.message}`);
+          console.warn('OOTDiffusion (/process_hd) fallback failed:', ootdHdErr.message);
+        }
       }
     }
 
     if (!hfImageUrl) {
-      throw new Error('AI Model did not return an image URL. Please retry.');
+      throw new Error(engineErrors.join(' | ') || 'AI Model did not return an image URL. Please retry.');
     }
 
     // Download and encode as base64 for safe frontend rendering
@@ -524,8 +531,11 @@ const generateTryOn = async (req, res) => {
 
   } catch (error) {
     console.error('VTON Error:', error.message);
+    const isQuotaError = /quota|rate limit|gpu/i.test(error.message || '');
     return res.status(500).json({
-      message: 'Failed to generate try-on. The AI server may be busy — please try again in a moment.',
+      message: isQuotaError
+        ? 'The free Hugging Face GPU quota is temporarily full. Add HF_TOKEN in Render env vars or try again in a minute.'
+        : 'Failed to generate try-on. The AI server may be busy — please try again in a moment.',
       error: error.message
     });
   }

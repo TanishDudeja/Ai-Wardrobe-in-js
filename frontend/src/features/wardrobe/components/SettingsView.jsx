@@ -242,9 +242,9 @@ const SettingsView = () => {
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" /> Operational
                 </span>
               </div>
-              <h3 className="text-lg font-bold text-gray-900 mb-1">Kwai-Kolors Virtual Try-On</h3>
+              <h3 className="text-lg font-bold text-gray-900 mb-1">IDM-VTON & OOTDiffusion</h3>
               <p className="text-xs text-gray-500 leading-relaxed">
-                Dedicated high-performance enterprise diffusion pipeline for photorealistic cloth-warping and pose alignment.
+                Multi-engine Hugging Face diffusion pipeline (IDM-VTON primary + OOTDiffusion fallback for upper, lower, and dress try-on).
               </p>
             </div>
             <div className="mt-5 pt-4 border-t border-gray-50 flex justify-between items-center text-xs text-gray-400">

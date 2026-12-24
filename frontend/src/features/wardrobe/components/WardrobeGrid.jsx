@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import ItemCard from './ItemCard';
 import { UploadCloud, X, Loader2, Search, SlidersHorizontal, Grid3X3, LayoutList, Sparkles, Lock } from 'lucide-react';
@@ -35,7 +35,7 @@ const WardrobeGrid = ({ onSelectItem }) => {
   const [isDragging, setIsDragging] = useState(false);
   const fileInputRef = useRef(null);
 
-  const fetchItems = async () => {
+  const fetchItems = useCallback(async () => {
     try {
       setLoading(true);
       setFetchError('');
@@ -65,10 +65,51 @@ const WardrobeGrid = ({ onSelectItem }) => {
     } finally {
       setLoading(false);
     }
-  };
+  }, [user, session]);
 
-  useEffect(() => { 
-    fetchItems(); 
+  useEffect(() => {
+    let active = true;
+
+    const loadInitial = async () => {
+      if (!user?.id) {
+        if (active) {
+          setItems([]);
+          setLoading(false);
+        }
+        return;
+      }
+      try {
+        const token = await getAccessToken(session);
+        if (!token) {
+          if (active) {
+            setItems([]);
+            setLoading(false);
+          }
+          return;
+        }
+        const res = await fetch(`${API_URL}/api/wardrobe`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          throw new Error(data.message || 'Failed to load wardrobe items.');
+        }
+        if (active) {
+          setFetchError('');
+          setItems(Array.isArray(data) ? data : []);
+        }
+      } catch (error) {
+        console.error('Failed to fetch wardrobe:', error);
+        if (active) {
+          setFetchError(error.message || 'Failed to load your wardrobe.');
+          setItems([]);
+        }
+      } finally {
+        if (active) setLoading(false);
+      }
+    };
+
+    loadInitial();
 
     const handleOpenUpload = () => setShowUpload(true);
     const handleWardrobeUpdated = () => fetchItems();
@@ -77,10 +118,11 @@ const WardrobeGrid = ({ onSelectItem }) => {
     window.addEventListener('wardrobe_updated', handleWardrobeUpdated);
 
     return () => {
+      active = false;
       window.removeEventListener('open_upload_modal', handleOpenUpload);
       window.removeEventListener('wardrobe_updated', handleWardrobeUpdated);
     };
-  }, [user?.id, session?.access_token]);
+  }, [user?.id, session, fetchItems]);
 
   const handleFileChange = (e) => {
     const selected = e.target.files[0];

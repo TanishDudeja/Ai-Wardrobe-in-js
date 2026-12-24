@@ -5,122 +5,9 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { useAuth } from '../../auth/context/AuthContext';
 import PricingModal from '../../payments/components/PricingModal';
 import { fetchEntitlementStatus, getAccessToken } from '../../payments/utils/razorpay';
+import { OCCASIONS, OCCASION_STYLES, getTopGarment, getBottomGarment } from '../utils/outfitHelpers';
 
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000';
-
-const occasions = [
-  { name: 'Business Meeting', icon: '💼', subtitle: 'Work, interviews & corporate' },
-  { name: 'Casual Weekend', icon: '☕', subtitle: 'Everyday, coffee & errands' },
-  { name: 'Smart Dinner', icon: '🍷', subtitle: 'Date night & fine dining' },
-  { name: 'Night Out', icon: '✨', subtitle: 'Parties, clubs & celebrations' },
-  { name: 'Activewear', icon: '🏃', subtitle: 'Gym, running & athleisure' },
-  { name: 'Vacation & Resort', icon: '🌴', subtitle: 'Travel, holidays & sunny days' }
-];
-
-const OCCASION_STYLES = {
-  'Business Meeting': [
-    {
-      name: 'Corporate Sharp',
-      desc: 'Crisp collared shirts, blazers, and tailored trousers.',
-      img: 'https://images.unsplash.com/photo-1507679799987-c73779587ccf?auto=format&fit=crop&q=80&w=600'
-    },
-    {
-      name: 'Smart Casual',
-      desc: 'Polished button-downs or knitwear with clean chinos.',
-      img: 'https://images.unsplash.com/photo-1490481651871-ab68de25d43d?auto=format&fit=crop&q=80&w=600'
-    },
-    {
-      name: 'Modern Executive',
-      desc: 'Understated monochrome palette with structured clean lines.',
-      img: 'https://images.unsplash.com/photo-1434389678369-1834224d5885?auto=format&fit=crop&q=80&w=600'
-    }
-  ],
-  'Casual Weekend': [
-    {
-      name: 'Relaxed Streetwear',
-      desc: 'Urban graphic tees, casual denim, and comfortable sneakers.',
-      img: 'https://images.unsplash.com/photo-1552374196-1ab2a1c593e8?auto=format&fit=crop&q=80&w=600'
-    },
-    {
-      name: 'Effortless Casual',
-      desc: 'Comfortable everyday cotton tees, chinos, and easy layers.',
-      img: 'https://images.unsplash.com/photo-1516826957135-700dedea698c?auto=format&fit=crop&q=80&w=600'
-    },
-    {
-      name: 'Minimalist Clean',
-      desc: 'Neutral tones, clean silhouettes, and timeless essentials.',
-      img: 'https://images.unsplash.com/photo-1489987707025-afc232f7ea0f?auto=format&fit=crop&q=80&w=600'
-    }
-  ],
-  'Smart Dinner': [
-    {
-      name: 'Elegant Evening',
-      desc: 'Sophisticated dark tones, tailored trousers, and sharp cuts.',
-      img: 'https://images.unsplash.com/photo-1594938298603-c8148c4dae35?auto=format&fit=crop&q=80&w=600'
-    },
-    {
-      name: 'Refined Smart Casual',
-      desc: 'Tailored button-downs paired with clean pressed pants.',
-      img: 'https://images.unsplash.com/photo-1506794778202-cad84cf45f1d?auto=format&fit=crop&q=80&w=600'
-    },
-    {
-      name: 'Monochrome Luxe',
-      desc: 'Sleek all-black or deep charcoal modern evening aesthetic.',
-      img: 'https://images.unsplash.com/photo-1515886657613-9f3515b0c78f?auto=format&fit=crop&q=80&w=600'
-    }
-  ],
-  'Night Out': [
-    {
-      name: 'Edgy Nightlife',
-      desc: 'Dark statement layers, leather accents, and bold attitude.',
-      img: 'https://images.unsplash.com/photo-1509631179647-0177331693ae?auto=format&fit=crop&q=80&w=600'
-    },
-    {
-      name: 'Party Chic',
-      desc: 'Elevated evening contrasts, stylish jackets, and standout pieces.',
-      img: 'https://images.unsplash.com/photo-1492562080023-ab3db95bfbce?auto=format&fit=crop&q=80&w=600'
-    },
-    {
-      name: 'Modern Midnight',
-      desc: 'Sleek dark monochrome styling with contemporary silhouettes.',
-      img: 'https://images.unsplash.com/photo-1539571696357-5a69c17a67c6?auto=format&fit=crop&q=80&w=600'
-    }
-  ],
-  'Activewear': [
-    {
-      name: 'High Performance',
-      desc: 'Athletic moisture-wicking tees and active training shorts.',
-      img: 'https://images.unsplash.com/photo-1517838277536-f5f99be501cd?auto=format&fit=crop&q=80&w=600'
-    },
-    {
-      name: 'Urban Athleisure',
-      desc: 'Sporty joggers, comfortable hoodies, and stylish sneakers.',
-      img: 'https://images.unsplash.com/photo-1556906781-9a412961c28c?auto=format&fit=crop&q=80&w=600'
-    },
-    {
-      name: 'Outdoor & Utility',
-      desc: 'Durable, breathable layers built for active all-day movement.',
-      img: 'https://images.unsplash.com/photo-1527799820374-dcf8d9d4a388?auto=format&fit=crop&q=80&w=600'
-    }
-  ],
-  'Vacation & Resort': [
-    {
-      name: 'Breezy Linen',
-      desc: 'Lightweight breathable fabrics, airy cuts, and sun-washed neutrals.',
-      img: 'https://images.unsplash.com/photo-1507525428034-b723cf961d3e?auto=format&fit=crop&q=80&w=600'
-    },
-    {
-      name: 'Resort Smart Casual',
-      desc: 'Camp-collar shirts, relaxed tailored shorts, and casual luxury.',
-      img: 'https://images.unsplash.com/photo-1469854523086-cc02fe5d8800?auto=format&fit=crop&q=80&w=600'
-    },
-    {
-      name: 'Tropical Vibes',
-      desc: 'Playful vacation prints, relaxed summer shorts, and pool wear.',
-      img: 'https://images.unsplash.com/photo-1534447677768-be436bb09401?auto=format&fit=crop&q=80&w=600'
-    }
-  ]
-};
 
 const OutfitGenerator = () => {
   const { user, session } = useAuth();
@@ -155,54 +42,6 @@ const OutfitGenerator = () => {
 
   // Determine current contextual styles based on occasion
   const currentStyles = (occasion && OCCASION_STYLES[occasion]) || OCCASION_STYLES['Business Meeting'];
-
-  // Determine the best upper-body garment from the generated outfit (never returns a bottom item)
-  const getTopGarment = (outfit) => {
-    if (!Array.isArray(outfit) || outfit.length === 0) return null;
-    const UPPER_BODY_CATEGORIES = ['tops', 'top', 'shirt', 'tshirt', 't-shirt', 'jacket', 'hoodie', 'outerwear', 'blouse', 'sweater'];
-    const LOWER_BODY_CATEGORIES = ['bottoms', 'bottom', 'pants', 'trousers', 'jeans', 'shorts', 'skirt'];
-    const UPPER_BODY_KEYWORDS = ['shirt', 'tshirt', 't-shirt', 'tee', 'top', 'jacket', 'hoodie', 'blouse', 'sweater', 'cardigan', 'coat'];
-
-    // 1. First match explicitly by category field
-    const byCategory = outfit.find(item =>
-      UPPER_BODY_CATEGORIES.includes(item?.category?.toLowerCase())
-    );
-    if (byCategory) return byCategory;
-
-    // 2. Fall back to name keyword matching only for items not categorized as bottoms
-    const byName = outfit.find(item =>
-      !LOWER_BODY_CATEGORIES.includes(item?.category?.toLowerCase()) &&
-      UPPER_BODY_KEYWORDS.some(kw => item?.name?.toLowerCase().includes(kw))
-    );
-    return byName || null;
-  };
-
-  // Determine the best lower-body garment from the generated outfit (never duplicates the top item)
-  const getBottomGarment = (outfit) => {
-    if (!Array.isArray(outfit) || outfit.length === 0) return null;
-    const UPPER_BODY_CATEGORIES = ['tops', 'top', 'shirt', 'tshirt', 't-shirt', 'jacket', 'hoodie', 'outerwear', 'blouse', 'sweater'];
-    const LOWER_BODY_CATEGORIES = ['bottoms', 'bottom', 'pants', 'trousers', 'jeans', 'shorts', 'skirt'];
-    const LOWER_BODY_KEYWORDS = ['pant', 'pants', 'trouser', 'trousers', 'jeans', 'jean', 'shorts', 'short', 'skirt', 'chinos', 'joggers', 'slacks'];
-
-    const top = getTopGarment(outfit);
-    const candidates = outfit.filter(item =>
-      item !== top && (!top?._id || item?._id !== top._id)
-    );
-    if (candidates.length === 0) return null;
-
-    // 1. First match explicitly by category field
-    const byCategory = candidates.find(item =>
-      LOWER_BODY_CATEGORIES.includes(item?.category?.toLowerCase())
-    );
-    if (byCategory) return byCategory;
-
-    // 2. Fall back to name keyword matching only for items not categorized as tops
-    const byName = candidates.find(item =>
-      !UPPER_BODY_CATEGORIES.includes(item?.category?.toLowerCase()) &&
-      LOWER_BODY_KEYWORDS.some(kw => item?.name?.toLowerCase().includes(kw))
-    );
-    return byName || null;
-  };
 
   useEffect(() => {
     const fetchClothes = async () => {
@@ -327,6 +166,40 @@ const OutfitGenerator = () => {
     setShowVtonModal(true);
   };
 
+  /** Sends a single Virtual Try-On pass to the backend (used for single items and Pass 1/2). */
+  const submitTryOnPass = async ({ imageFile, garment, clothCategory, token, signal, expectChain = false, chainToken = null }) => {
+    const formData = new FormData();
+    formData.append('modelImage', imageFile);
+    formData.append('human_image', imageFile);
+    formData.append('garmentUrl', garment.imageUrl);
+    formData.append('garmentImageUrl', garment.imageUrl);
+    formData.append('garmentName', garment.name);
+    formData.append('category', clothCategory);
+    if (expectChain) {
+      formData.append('expectChain', 'true');
+    }
+
+    const headers = { Authorization: `Bearer ${token}` };
+    if (chainToken) {
+      headers['x-vton-chain-token'] = chainToken;
+    }
+
+    const res = await fetch(`${API_URL}/api/ai/try-on`, {
+      method: 'POST',
+      headers,
+      body: formData,
+      signal,
+    });
+    const data = await res.json().catch(() => ({}));
+    return { res, data };
+  };
+
+  const handlePaymentRequired = (data) => {
+    if (data.entitlement) setEntitlement(data.entitlement);
+    setPricingPrompt(data.message || 'Upgrade to Pro or buy credits to use Virtual Try-On.');
+    setShowPricingModal(true);
+  };
+
   const handleTryOn = async () => {
     if (!vtonFile) return;
 
@@ -350,114 +223,65 @@ const OutfitGenerator = () => {
       const controller = new AbortController();
       timeout = setTimeout(() => controller.abort(), 180000); // 3 min for two passes
 
-      // 1. Identify clothing items from outfit using unified helpers
       const topItem = getTopGarment(generatedOutfit);
       const bottomItem = getBottomGarment(generatedOutfit);
-
       if (!topItem && !bottomItem) {
         throw new Error('No top or bottom garment found in this look.');
       }
 
-      let finalResult = null;
-      let latestEntitlement = null;
+      const runLowerOnly = Boolean(bottomItem && (!topItem || tryOnTarget === 'bottom'));
+      const willChainPass2 = !runLowerOnly && Boolean(bottomItem && tryOnTarget === 'both');
 
-      // PASS 1: Upper body (or lower-only if user requested bottom or only a bottom exists)
-      if (bottomItem && (!topItem || tryOnTarget === 'bottom')) {
-        setTryOnStep('Applying lower garment to your photo...');
-        const formData = new FormData();
-        formData.append('modelImage', vtonFile);
-        formData.append('human_image', vtonFile);
-        formData.append('garmentUrl', bottomItem.imageUrl);
-        formData.append('garmentImageUrl', bottomItem.imageUrl);
-        formData.append('garmentName', bottomItem.name);
-        formData.append('category', 'lower');
+      setTryOnStep(
+        runLowerOnly
+          ? 'Applying lower garment to your photo...'
+          : willChainPass2
+            ? 'Step 1/2: Applying top garment...'
+            : 'Applying garment to your photo...'
+      );
 
-        const res = await fetch(`${API_URL}/api/ai/try-on`, {
-          method: 'POST',
-          headers: { Authorization: `Bearer ${token}` },
-          body: formData,
-          signal: controller.signal
+      // Pass 1: either lower-only or upper garment
+      const pass1 = await submitTryOnPass({
+        imageFile: vtonFile,
+        garment: runLowerOnly ? bottomItem : topItem,
+        clothCategory: runLowerOnly ? 'lower' : 'upper',
+        token,
+        signal: controller.signal,
+        expectChain: willChainPass2,
+      });
+
+      if (pass1.res.status === 402 || pass1.data.code === 'PAYMENT_REQUIRED') {
+        handlePaymentRequired(pass1.data);
+        return;
+      }
+      if (!pass1.res.ok) {
+        throw new Error(pass1.data.message || `${runLowerOnly ? 'Lower' : 'Top'} garment try-on failed`);
+      }
+
+      let finalResult = pass1.data.resultImageUrl || pass1.data.image_url;
+      let latestEntitlement = pass1.data.entitlement || null;
+
+      // Pass 2: layer the bottom garment onto the Pass 1 result using the single-use chain token
+      if (willChainPass2 && finalResult) {
+        setTryOnStep('Step 2/2: Applying bottom garment over the look...');
+        const intermediateBlob = await (await fetch(finalResult)).blob();
+        const intermediateFile = new File([intermediateBlob], 'pass1_result.jpg', { type: 'image/jpeg' });
+
+        const pass2 = await submitTryOnPass({
+          imageFile: intermediateFile,
+          garment: bottomItem,
+          clothCategory: 'lower',
+          token,
+          signal: controller.signal,
+          chainToken: pass1.data.chainToken || null,
         });
 
-        const data = await res.json();
-        if (res.status === 402 || data.code === 'PAYMENT_REQUIRED') {
-          if (data.entitlement) setEntitlement(data.entitlement);
-          setPricingPrompt(data.message || 'Upgrade to Pro or buy credits to use Virtual Try-On.');
-          setShowPricingModal(true);
-          return;
-        }
-        if (!res.ok) throw new Error(data.message || 'Lower garment try-on failed');
-        finalResult = data.resultImageUrl || data.image_url;
-        latestEntitlement = data.entitlement || null;
-      } else {
-        const willChainPass2 = Boolean(bottomItem && tryOnTarget === 'both');
-        // Apply Top
-        setTryOnStep(willChainPass2 ? 'Step 1/2: Applying top garment...' : 'Applying garment to your photo...');
-        const formData = new FormData();
-        formData.append('modelImage', vtonFile);
-        formData.append('human_image', vtonFile);
-        formData.append('garmentUrl', topItem.imageUrl);
-        formData.append('garmentImageUrl', topItem.imageUrl);
-        formData.append('garmentName', topItem.name);
-        formData.append('category', 'upper');
-        if (willChainPass2) {
-          formData.append('expectChain', 'true');
-        }
-
-        const res = await fetch(`${API_URL}/api/ai/try-on`, {
-          method: 'POST',
-          headers: { Authorization: `Bearer ${token}` },
-          body: formData,
-          signal: controller.signal
-        });
-
-        const data = await res.json();
-        if (res.status === 402 || data.code === 'PAYMENT_REQUIRED') {
-          if (data.entitlement) setEntitlement(data.entitlement);
-          setPricingPrompt(data.message || 'Upgrade to Pro or buy credits to use Virtual Try-On.');
-          setShowPricingModal(true);
-          return;
-        }
-        if (!res.ok) throw new Error(data.message || 'Top garment try-on failed');
-        finalResult = data.resultImageUrl || data.image_url;
-        latestEntitlement = data.entitlement || null;
-
-        // PASS 2: Lower body (sequential chaining for full outfit!)
-        if (willChainPass2 && finalResult) {
-          setTryOnStep('Step 2/2: Applying bottom garment over the look...');
-
-          const intermediateRes = await fetch(finalResult);
-          const intermediateBlob = await intermediateRes.blob();
-          const intermediateFile = new File([intermediateBlob], 'pass1_result.jpg', { type: 'image/jpeg' });
-
-          const formData2 = new FormData();
-          formData2.append('modelImage', intermediateFile);
-          formData2.append('human_image', intermediateFile);
-          formData2.append('garmentUrl', bottomItem.imageUrl);
-          formData2.append('garmentImageUrl', bottomItem.imageUrl);
-          formData2.append('garmentName', bottomItem.name);
-          formData2.append('category', 'lower');
-
-          const pass2Headers = { Authorization: `Bearer ${token}` };
-          if (data.chainToken) {
-            pass2Headers['x-vton-chain-token'] = data.chainToken;
-          }
-
-          const res2 = await fetch(`${API_URL}/api/ai/try-on`, {
-            method: 'POST',
-            headers: pass2Headers,
-            body: formData2,
-            signal: controller.signal
-          });
-
-          const data2 = await res2.json();
-          const pass2Result = data2.resultImageUrl || data2.image_url;
-          if (res2.ok && pass2Result) {
-            finalResult = pass2Result;
-            if (data2.entitlement) latestEntitlement = data2.entitlement;
-          } else {
-            console.warn('Pass 2 (lower) failed, falling back to Pass 1 result');
-          }
+        const pass2Result = pass2.data.resultImageUrl || pass2.data.image_url;
+        if (pass2.res.ok && pass2Result) {
+          finalResult = pass2Result;
+          if (pass2.data.entitlement) latestEntitlement = pass2.data.entitlement;
+        } else {
+          console.warn('Pass 2 (lower) failed, falling back to Pass 1 result');
         }
       }
 
@@ -470,7 +294,6 @@ const OutfitGenerator = () => {
         window.dispatchEvent(new CustomEvent('entitlement_updated', { detail: latestEntitlement }));
       }
       setVtonResult(finalResult);
-
     } catch (err) {
       if (err.name === 'AbortError') {
         setVtonError('Request timed out. HuggingFace may be busy — please try again.');
@@ -556,7 +379,7 @@ const OutfitGenerator = () => {
                 </div>
 
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 mb-10">
-                  {occasions.map(occ => (
+                  {OCCASIONS.map(occ => (
                     <button
                       key={occ.name}
                       onClick={() => {

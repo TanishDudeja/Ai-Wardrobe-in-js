@@ -1,6 +1,6 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { Grid, PlusCircle, Settings, X, Sparkles, Shirt, LogIn, LogOut, User, CheckCircle2 } from 'lucide-react';
+import { Grid, PlusCircle, Settings, X, Sparkles, Shirt, LogIn, LogOut, CheckCircle2 } from 'lucide-react';
 import { useAuth } from '../../auth/context/AuthContext';
 
 const Sidebar = ({ activeTab, setActiveTab, onOpenUpload, isMobile = false, onCloseMobile }) => {

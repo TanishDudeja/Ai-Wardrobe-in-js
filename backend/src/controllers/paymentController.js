@@ -8,20 +8,28 @@ const {
   getUserTransactions,
 } = require('../services/entitlementService');
 
-const getRazorpayClient = () => {
-  const keyId = process.env.RAZORPAY_KEY_ID;
-  const keySecret = process.env.RAZORPAY_KEY_SECRET;
-  if (!keyId || !keySecret) return null;
+// ── Helpers ──────────────────────────────────────────────────────────────────
 
+const isRazorpayConfigured = () =>
+  Boolean(process.env.RAZORPAY_KEY_ID && process.env.RAZORPAY_KEY_SECRET);
+
+const getRazorpayClient = () => {
+  if (!isRazorpayConfigured()) return null;
   return new Razorpay({
-    key_id: keyId,
-    key_secret: keySecret,
+    key_id: process.env.RAZORPAY_KEY_ID,
+    key_secret: process.env.RAZORPAY_KEY_SECRET,
   });
 };
 
-const isRazorpayConfigured = () => {
-  return Boolean(process.env.RAZORPAY_KEY_ID && process.env.RAZORPAY_KEY_SECRET);
+/** Constant-time HMAC-SHA256 verification to prevent timing side-channel attacks. */
+const isValidHmacSignature = (payload, providedSignature, secret) => {
+  const expected = crypto.createHmac('sha256', secret).update(payload).digest('hex');
+  const providedBuf = Buffer.from(String(providedSignature), 'utf8');
+  const expectedBuf = Buffer.from(expected, 'utf8');
+  return providedBuf.length === expectedBuf.length && crypto.timingSafeEqual(providedBuf, expectedBuf);
 };
+
+// ── Controllers ──────────────────────────────────────────────────────────────
 
 // @desc    Get available Razorpay plans
 // @route   GET /api/payments/plans
@@ -51,13 +59,11 @@ const getPaymentStatus = async (req, res) => {
     });
   } catch (error) {
     console.error('Get payment status error:', error.message);
-    return res.status(500).json({
-      message: error.message || 'Failed to fetch payment status.',
-    });
+    return res.status(500).json({ message: error.message || 'Failed to fetch payment status.' });
   }
 };
 
-// @desc    Create a Razorpay order for credit pack or Pro monthly pass
+// @desc    Create a Razorpay order for a credit pack or 30-day Pro pass
 // @route   POST /api/payments/create-order
 // @access  Private (Supabase JWT)
 const createOrder = async (req, res) => {
@@ -68,7 +74,6 @@ const createOrder = async (req, res) => {
     if (!plan) {
       return res.status(400).json({ message: 'Invalid plan selected.' });
     }
-
     if (!Number.isInteger(plan.amountPaise) || plan.amountPaise < 100) {
       return res.status(400).json({ message: 'Order amount must be at least 100 paise (₹1).' });
     }
@@ -116,13 +121,12 @@ const createOrder = async (req, res) => {
   }
 };
 
-// @desc    Verify Razorpay Checkout payment signature and grant credits/Pro pass
+// @desc    Verify Razorpay Checkout signature and idempotently grant credits/Pro pass
 // @route   POST /api/payments/verify
 // @access  Private (Supabase JWT)
 const verifyPayment = async (req, res) => {
   try {
     const { razorpay_order_id, razorpay_payment_id, razorpay_signature } = req.body;
-
     if (!razorpay_order_id || !razorpay_payment_id || !razorpay_signature) {
       return res.status(400).json({ message: 'Missing Razorpay payment verification fields.' });
     }
@@ -135,18 +139,8 @@ const verifyPayment = async (req, res) => {
       });
     }
 
-    const expectedSignature = crypto
-      .createHmac('sha256', keySecret)
-      .update(`${razorpay_order_id}|${razorpay_payment_id}`)
-      .digest('hex');
-
-    const providedBuf = Buffer.from(String(razorpay_signature), 'utf8');
-    const expectedBuf = Buffer.from(expectedSignature, 'utf8');
-    const isValidSignature =
-      providedBuf.length === expectedBuf.length &&
-      crypto.timingSafeEqual(providedBuf, expectedBuf);
-
-    if (!isValidSignature) {
+    const signedPayload = `${razorpay_order_id}|${razorpay_payment_id}`;
+    if (!isValidHmacSignature(signedPayload, razorpay_signature, keySecret)) {
       return res.status(400).json({ message: 'Invalid payment signature. Verification failed.' });
     }
 
@@ -166,15 +160,13 @@ const verifyPayment = async (req, res) => {
   } catch (error) {
     console.error('Verify Razorpay payment error:', error.message);
     const status = error.code === 'ORDER_NOT_FOUND' ? 404 : error.code === 'FORBIDDEN_ORDER' ? 403 : 500;
-    return res.status(status).json({
-      message: error.message || 'Payment verification failed.',
-    });
+    return res.status(status).json({ message: error.message || 'Payment verification failed.' });
   }
 };
 
-// @desc    Razorpay server-to-server webhook for payment.captured / order.paid
+// @desc    Server-to-server webhook for payment.captured / order.paid
 // @route   POST /api/payments/webhook
-// @access  Public (HMAC-verified via RAZORPAY_WEBHOOK_SECRET)
+// @access  Public (HMAC-verified against raw request bytes)
 const handleWebhook = async (req, res) => {
   try {
     const webhookSecret = process.env.RAZORPAY_WEBHOOK_SECRET;
@@ -188,18 +180,7 @@ const handleWebhook = async (req, res) => {
     }
 
     const rawBody = Buffer.isBuffer(req.body) ? req.body : Buffer.from(JSON.stringify(req.body || {}));
-    const expectedSignature = crypto
-      .createHmac('sha256', webhookSecret)
-      .update(rawBody)
-      .digest('hex');
-
-    const providedBuf = Buffer.from(String(signature), 'utf8');
-    const expectedBuf = Buffer.from(expectedSignature, 'utf8');
-    const isValid =
-      providedBuf.length === expectedBuf.length &&
-      crypto.timingSafeEqual(providedBuf, expectedBuf);
-
-    if (!isValid) {
+    if (!isValidHmacSignature(rawBody, signature, webhookSecret)) {
       return res.status(400).json({ message: 'Invalid webhook signature.' });
     }
 
@@ -207,12 +188,10 @@ const handleWebhook = async (req, res) => {
     if (event.event === 'payment.captured' || event.event === 'order.paid') {
       const paymentEntity = event.payload?.payment?.entity;
       const orderId = paymentEntity?.order_id || event.payload?.order?.entity?.id;
-      const paymentId = paymentEntity?.id || null;
-
       if (orderId) {
         await fulfillVerifiedOrder({
           razorpayOrderId: orderId,
-          razorpayPaymentId: paymentId,
+          razorpayPaymentId: paymentEntity?.id || null,
           razorpaySignature: null,
         });
       }

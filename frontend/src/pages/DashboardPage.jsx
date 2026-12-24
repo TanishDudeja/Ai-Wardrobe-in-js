@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { Link } from 'react-router-dom';
-import { Menu, X, Shirt, Sparkles, Grid, Settings as SettingsIcon, User, LogOut, ChevronDown, CheckCircle2, ShieldCheck, PlusCircle } from 'lucide-react';
+import { Menu, Shirt, Sparkles, Grid, Settings as SettingsIcon, LogOut, ChevronDown, CheckCircle2, ShieldCheck, PlusCircle } from 'lucide-react';
 import { useAuth } from '../features/auth/context/AuthContext';
 import { getAccessToken } from '../features/payments/utils/razorpay';
 import Sidebar from '../features/wardrobe/components/Sidebar';
@@ -312,7 +312,7 @@ const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000';
               item={selectedItem}
               onClose={() => setSelectedItem(null)}
               onDelete={handleDeleteItem}
-              onTryOn={(item) => {
+              onTryOn={() => {
                 handleTabChange('outfits');
                 setSelectedItem(null);
               }}

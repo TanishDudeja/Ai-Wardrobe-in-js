@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { Link } from 'react-router-dom';
 import { ShieldCheck, Cpu, Database, Cloud, Sparkles, CheckCircle2, Key, User, LogOut, LogIn, Crown, Zap, CreditCard } from 'lucide-react';
 import { useAuth } from '../../auth/context/AuthContext';
@@ -12,7 +12,7 @@ const SettingsView = () => {
   const [loadingBilling, setLoadingBilling] = useState(false);
   const [showPricingModal, setShowPricingModal] = useState(false);
 
-  const loadBilling = async () => {
+  const loadBilling = useCallback(async () => {
     if (!user) return;
     setLoadingBilling(true);
     try {
@@ -24,14 +24,29 @@ const SettingsView = () => {
     } finally {
       setLoadingBilling(false);
     }
-  };
+  }, [user, session]);
 
   useEffect(() => {
-    loadBilling();
-    const handleUpdated = () => loadBilling();
-    window.addEventListener('entitlement_updated', handleUpdated);
-    return () => window.removeEventListener('entitlement_updated', handleUpdated);
-  }, [user?.id, session?.access_token]);
+    let active = true;
+    const syncBilling = async () => {
+      if (!user || !active) return;
+      try {
+        const data = await fetchEntitlementStatus(session);
+        if (!active || !data) return;
+        if (data.entitlement) setEntitlement(data.entitlement);
+        if (Array.isArray(data.transactions)) setTransactions(data.transactions);
+      } catch {
+        // Silently ignore if billing tables aren't initialized yet
+      }
+    };
+
+    syncBilling();
+    window.addEventListener('entitlement_updated', syncBilling);
+    return () => {
+      active = false;
+      window.removeEventListener('entitlement_updated', syncBilling);
+    };
+  }, [user, session]);
 
   const handleLogout = async () => {
     if (window.confirm('Are you sure you want to log out?')) {

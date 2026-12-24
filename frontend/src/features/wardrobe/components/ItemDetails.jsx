@@ -1,6 +1,5 @@
 import React, { useEffect } from 'react';
-import { X, ArrowLeft, Trash2, Tag, Calendar, Sparkles } from 'lucide-react';
-import { motion, AnimatePresence } from 'framer-motion';
+import { X, ArrowLeft, Trash2, Calendar, Sparkles } from 'lucide-react';
 
 const CATEGORY_COLORS = {
   tops: { bg: 'bg-blue-50', text: 'text-blue-600', dot: 'bg-blue-400' },

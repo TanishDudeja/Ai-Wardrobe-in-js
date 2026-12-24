@@ -1,6 +1,13 @@
 const Groq = require('groq-sdk');
 const axios = require('axios');
 const { client, handle_file } = require('@gradio/client');
+const {
+  consumeChainToken,
+  issueChainToken,
+  checkVtonAccess,
+  consumeVtonCredit,
+  getOrInitEntitlement,
+} = require('../services/entitlementService');
 
 const groq = new Groq({
   apiKey: process.env.GROQ_API_KEY
@@ -369,10 +376,33 @@ const generateOutfit = async (req, res) => {
 
 // @desc    Virtual try-on via CatVTON (supports upper, lower, and full-body)
 // @route   POST /api/ai/try-on
-// @access  Public
+// @access  Private (requires auth + Pro plan or >=1 credit)
 const generateTryOn = async (req, res) => {
   try {
-    const { garmentUrl, garmentName, garmentImageUrl, category } = req.body;
+    const userId = req.user?.id;
+    const incomingChainToken = req.headers['x-vton-chain-token'] || req.body?.chainToken;
+    let usedChainPass = false;
+
+    if (incomingChainToken) {
+      if (!consumeChainToken(incomingChainToken, userId)) {
+        return res.status(402).json({
+          message: 'Virtual Try-On pass expired. Please start a new try-on.',
+          code: 'PAYMENT_REQUIRED',
+        });
+      }
+      usedChainPass = true;
+    } else {
+      const { allowed, entitlement } = await checkVtonAccess(userId);
+      if (!allowed) {
+        return res.status(402).json({
+          message: 'You have 0 Virtual Try-On credits left. Buy a credit pack or upgrade to Pro to continue.',
+          code: 'PAYMENT_REQUIRED',
+          entitlement,
+        });
+      }
+    }
+
+    const { garmentUrl, garmentName, garmentImageUrl, category, expectChain } = req.body;
     const uploadedFile = req.file || (Array.isArray(req.files) ? req.files[0] : null);
     const humanImageUrl = uploadedFile?.path;
     const finalGarmentUrl = garmentUrl || garmentImageUrl;
@@ -470,11 +500,26 @@ const generateTryOn = async (req, res) => {
     });
     const base64Image = `data:image/jpeg;base64,${Buffer.from(imgResponse.data).toString('base64')}`;
 
+    // Deduct credit only after VTON succeeds (and only on Pass 1)
+    let updatedEntitlement;
+    if (usedChainPass) {
+      updatedEntitlement = await getOrInitEntitlement(userId);
+    } else {
+      const deduction = await consumeVtonCredit(userId);
+      updatedEntitlement = deduction.entitlement;
+    }
+
+    const nextChainToken = (!usedChainPass && expectChain === 'true')
+      ? issueChainToken(userId)
+      : null;
+
     console.log(`VTON inference complete! (${clothType})`);
     return res.json({
       success: true,
       image_url: base64Image,
-      resultImageUrl: base64Image
+      resultImageUrl: base64Image,
+      chainToken: nextChainToken,
+      entitlement: updatedEntitlement,
     });
 
   } catch (error) {

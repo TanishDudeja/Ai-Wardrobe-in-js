@@ -145,24 +145,40 @@ const LandingPage = () => {
         <div className="max-w-4xl mx-auto">
           <h2 className="text-5xl font-bold mb-8">Start for Free. Upgrade for Magic.</h2>
           <div className="grid md:grid-cols-2 gap-8 text-left mt-16">
-            <div className="p-10 rounded-3xl bg-gray-50 border border-gray-100">
-              <h3 className="text-3xl font-bold mb-4">Free Tier</h3>
-              <p className="text-gray-600 mb-6">Perfect for trying it out.</p>
-              <ul className="space-y-4 font-medium">
-                <li className="flex items-center gap-3">✓ Up to 15 items in closet</li>
-                <li className="flex items-center gap-3">✓ Basic outfit generation</li>
-                <li className="flex items-center gap-3">✓ Standard matching</li>
-              </ul>
+            <div className="p-10 rounded-3xl bg-gray-50 border border-gray-100 flex flex-col justify-between">
+              <div>
+                <h3 className="text-3xl font-bold mb-4">Free & Credit Packs</h3>
+                <p className="text-gray-600 mb-6">Try it free, then pay only when you need Virtual Try-Ons.</p>
+                <ul className="space-y-4 font-medium mb-8">
+                  <li className="flex items-center gap-3">✓ Personal digital closet & AI outfit generator</li>
+                  <li className="flex items-center gap-3">✓ 1 free Virtual Try-On credit on signup</li>
+                  <li className="flex items-center gap-3">✓ Top-up packs from ₹99 (5 credits) via Razorpay</li>
+                </ul>
+              </div>
+              <Link
+                to={user ? '/dashboard' : '/signup'}
+                className="inline-block text-center px-6 py-3 rounded-full bg-white border border-gray-200 font-bold text-sm hover:bg-gray-100 transition-colors"
+              >
+                Start Free
+              </Link>
             </div>
-            <div className="p-10 rounded-3xl bg-primary text-white shadow-2xl relative overflow-hidden">
+            <div className="p-10 rounded-3xl bg-primary text-white shadow-2xl relative overflow-hidden flex flex-col justify-between">
               <div className="absolute top-0 right-0 bg-accent text-white text-xs font-bold px-4 py-1 rounded-bl-xl">POPULAR</div>
-              <h3 className="text-3xl font-bold mb-4">Pro Tier <span className="text-lg font-normal text-gray-300">/ $9.99 mo</span></h3>
-              <p className="text-gray-300 mb-6">For the fashion forward.</p>
-              <ul className="space-y-4 font-medium">
-                <li className="flex items-center gap-3">✓ Unlimited closet size</li>
-                <li className="flex items-center gap-3">✓ Advanced FashionCLIP matching</li>
-                <li className="flex items-center gap-3 text-accent font-bold">✨ Coming Soon: Virtual Try-On</li>
-              </ul>
+              <div>
+                <h3 className="text-3xl font-bold mb-4">Pro Stylist Pass <span className="text-lg font-normal text-gray-300">/ ₹499 for 30 days</span></h3>
+                <p className="text-gray-300 mb-6">For the fashion forward.</p>
+                <ul className="space-y-4 font-medium mb-8">
+                  <li className="flex items-center gap-3">✓ Unlimited AI Virtual Try-Ons</li>
+                  <li className="flex items-center gap-3">✓ Full-outfit (top + bottom) AI warping</li>
+                  <li className="flex items-center gap-3">✓ Instant activation via UPI, Cards & Netbanking</li>
+                </ul>
+              </div>
+              <Link
+                to={user ? '/dashboard' : '/signup'}
+                className="inline-block text-center px-6 py-3 rounded-full bg-white text-primary font-bold text-sm hover:bg-gray-100 transition-colors"
+              >
+                Upgrade to Pro
+              </Link>
             </div>
           </div>
         </div>

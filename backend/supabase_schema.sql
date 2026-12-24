@@ -46,3 +46,43 @@ CREATE POLICY "Public Delete Items" ON public.items FOR DELETE USING (true);
 CREATE POLICY "Public Read Outfits" ON public.outfits FOR SELECT USING (true);
 CREATE POLICY "Public Insert Outfits" ON public.outfits FOR INSERT WITH CHECK (true);
 CREATE POLICY "Public Delete Outfits" ON public.outfits FOR DELETE USING (true);
+
+-- 5. Create user_entitlements table (Pro subscriptions & Virtual Try-On credits)
+CREATE TABLE IF NOT EXISTS public.user_entitlements (
+    user_id TEXT PRIMARY KEY,
+    credits INTEGER NOT NULL DEFAULT 1 CHECK (credits >= 0),
+    plan TEXT NOT NULL DEFAULT 'free' CHECK (plan IN ('free', 'pro')),
+    pro_expires_at TIMESTAMPTZ,
+    razorpay_customer_id TEXT,
+    razorpay_subscription_id TEXT,
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+-- 6. Create payment_transactions table (Razorpay order & payment audit log)
+CREATE TABLE IF NOT EXISTS public.payment_transactions (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id TEXT NOT NULL,
+    plan_id TEXT NOT NULL,
+    amount_paise INTEGER NOT NULL,
+    currency TEXT NOT NULL DEFAULT 'INR',
+    credits_added INTEGER NOT NULL DEFAULT 0,
+    razorpay_order_id TEXT UNIQUE,
+    razorpay_payment_id TEXT,
+    razorpay_signature TEXT,
+    status TEXT NOT NULL DEFAULT 'created' CHECK (status IN ('created', 'paid', 'failed')),
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    paid_at TIMESTAMPTZ
+);
+
+CREATE INDEX IF NOT EXISTS idx_payment_transactions_user_id ON public.payment_transactions (user_id);
+
+-- 7. Enable RLS on payment tables (backend uses SUPABASE_SERVICE_ROLE_KEY)
+ALTER TABLE public.user_entitlements ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.payment_transactions ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY "Users Read Own Entitlements" ON public.user_entitlements
+    FOR SELECT USING (auth.uid()::text = user_id);
+
+CREATE POLICY "Users Read Own Transactions" ON public.payment_transactions
+    FOR SELECT USING (auth.uid()::text = user_id);

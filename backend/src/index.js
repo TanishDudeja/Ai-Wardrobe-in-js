@@ -8,6 +8,7 @@ const connectDB = require('./config/db');
 const wardrobeRoutes = require('./routes/wardrobeRoutes');
 const aiRoutes = require('./routes/aiRoutes');
 const authRoutes = require('./routes/authRoutes');
+const paymentRoutes = require('./routes/paymentRoutes');
 
 // Connect to database
 connectDB();
@@ -16,12 +17,15 @@ const app = express();
 
 // Middleware
 app.use(cors());
+// Keep raw body intact for Razorpay webhook HMAC verification
+app.use('/api/payments/webhook', express.raw({ type: 'application/json' }));
 app.use(express.json());
 
 // Routes
 app.use('/api/wardrobe', wardrobeRoutes);
 app.use('/api/ai', aiRoutes);
 app.use('/api/auth', authRoutes);
+app.use('/api/payments', paymentRoutes);
 
 // Health check endpoint
 app.get('/api/health', (req, res) => {

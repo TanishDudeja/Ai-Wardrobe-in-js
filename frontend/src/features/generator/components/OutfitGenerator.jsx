@@ -1,8 +1,10 @@
 import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
-import { Sparkles, ArrowRight, ArrowLeft, CheckCircle2, RefreshCw, UploadCloud, X, Lock } from 'lucide-react';
+import { Sparkles, ArrowRight, ArrowLeft, CheckCircle2, RefreshCw, UploadCloud, X, Lock, Crown, Zap } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useAuth } from '../../auth/context/AuthContext';
+import PricingModal from '../../payments/components/PricingModal';
+import { fetchEntitlementStatus, getAccessToken } from '../../payments/utils/razorpay';
 
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000';
 
@@ -121,7 +123,7 @@ const OCCASION_STYLES = {
 };
 
 const OutfitGenerator = () => {
-  const { user } = useAuth();
+  const { user, session } = useAuth();
   const [step, setStep] = useState(1);
   const [occasion, setOccasion] = useState('');
   const [style, setStyle] = useState('');
@@ -145,6 +147,11 @@ const OutfitGenerator = () => {
   const [vtonPreviewUrl, setVtonPreviewUrl] = useState(null);
   const [tryOnTarget, setTryOnTarget] = useState('both'); // 'both' | 'top' | 'bottom'
   const vtonFileInputRef = React.useRef(null);
+
+  // Payment & Try-On Entitlement State
+  const [entitlement, setEntitlement] = useState(null);
+  const [showPricingModal, setShowPricingModal] = useState(false);
+  const [pricingPrompt, setPricingPrompt] = useState('');
 
   // Determine current contextual styles based on occasion
   const currentStyles = (occasion && OCCASION_STYLES[occasion]) || OCCASION_STYLES['Business Meeting'];
@@ -215,6 +222,32 @@ const OutfitGenerator = () => {
     return () => window.removeEventListener('wardrobe_updated', handleWardrobeUpdated);
   }, [user?.id]);
 
+  useEffect(() => {
+    if (!user?.id) return;
+
+    const loadEntitlement = () => {
+      fetchEntitlementStatus(session)
+        .then((data) => {
+          if (data?.entitlement) {
+            setEntitlement(data.entitlement);
+          }
+        })
+        .catch(() => {});
+    };
+
+    loadEntitlement();
+
+    const handleEntitlementUpdated = (e) => {
+      if (e.detail) setEntitlement(e.detail);
+      else loadEntitlement();
+    };
+
+    window.addEventListener('entitlement_updated', handleEntitlementUpdated);
+    return () => window.removeEventListener('entitlement_updated', handleEntitlementUpdated);
+  }, [user?.id, session]);
+
+  const activeEntitlement = user?.id ? entitlement : null;
+
   const handleSelectOutfit = (index) => {
     if (outfitRecommendations[index]) {
       setActiveOutfitIndex(index);
@@ -272,21 +305,46 @@ const OutfitGenerator = () => {
     }
   };
 
+  const hasVtonAccess = activeEntitlement ? (activeEntitlement.isProActive || activeEntitlement.credits > 0) : true;
+
+  const openVtonOrPricing = () => {
+    if (activeEntitlement && !activeEntitlement.isProActive && activeEntitlement.credits <= 0) {
+      setPricingPrompt('You have used your free Virtual Try-On credit. Buy a credit pack or upgrade to Pro to continue.');
+      setShowPricingModal(true);
+      return;
+    }
+    setShowVtonModal(true);
+  };
+
   const handleTryOn = async () => {
     if (!vtonFile) return;
+
+    if (activeEntitlement && !activeEntitlement.isProActive && activeEntitlement.credits <= 0) {
+      setPricingPrompt('You need at least 1 credit or an active Pro Pass to run Virtual Try-On.');
+      setShowPricingModal(true);
+      return;
+    }
+
     setIsTryingOn(true);
     setVtonError('');
     setVtonResult(null);
 
+    let timeout;
     try {
+      const token = await getAccessToken(session);
+      if (!token) {
+        throw new Error('Please sign in again to use Virtual Try-On.');
+      }
+
       const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 180000); // 3 min for two passes
+      timeout = setTimeout(() => controller.abort(), 180000); // 3 min for two passes
 
       // 1. Identify clothing items from outfit using unified helpers
       const topItem = getTopGarment(generatedOutfit) || generatedOutfit[0];
       const bottomItem = getBottomGarment(generatedOutfit);
 
       let finalResult = null;
+      let latestEntitlement = null;
 
       // PASS 1: Upper body (or selected single garment)
       if (tryOnTarget === 'bottom' && bottomItem) {
@@ -301,16 +359,25 @@ const OutfitGenerator = () => {
 
         const res = await fetch(`${API_URL}/api/ai/try-on`, {
           method: 'POST',
+          headers: { Authorization: `Bearer ${token}` },
           body: formData,
           signal: controller.signal
         });
 
         const data = await res.json();
+        if (res.status === 402 || data.code === 'PAYMENT_REQUIRED') {
+          if (data.entitlement) setEntitlement(data.entitlement);
+          setPricingPrompt(data.message || 'Upgrade to Pro or buy credits to use Virtual Try-On.');
+          setShowPricingModal(true);
+          return;
+        }
         if (!res.ok) throw new Error(data.message || 'Lower garment try-on failed');
         finalResult = data.resultImageUrl || data.image_url;
+        latestEntitlement = data.entitlement || null;
       } else {
+        const willChainPass2 = Boolean(bottomItem && tryOnTarget === 'both');
         // Apply Top
-        setTryOnStep(bottomItem && tryOnTarget === 'both' ? 'Step 1/2: Applying top garment...' : 'Applying garment to your photo...');
+        setTryOnStep(willChainPass2 ? 'Step 1/2: Applying top garment...' : 'Applying garment to your photo...');
         const formData = new FormData();
         formData.append('modelImage', vtonFile);
         formData.append('human_image', vtonFile);
@@ -318,19 +385,30 @@ const OutfitGenerator = () => {
         formData.append('garmentImageUrl', topItem.imageUrl);
         formData.append('garmentName', topItem.name);
         formData.append('category', 'upper');
+        if (willChainPass2) {
+          formData.append('expectChain', 'true');
+        }
 
         const res = await fetch(`${API_URL}/api/ai/try-on`, {
           method: 'POST',
+          headers: { Authorization: `Bearer ${token}` },
           body: formData,
           signal: controller.signal
         });
 
         const data = await res.json();
+        if (res.status === 402 || data.code === 'PAYMENT_REQUIRED') {
+          if (data.entitlement) setEntitlement(data.entitlement);
+          setPricingPrompt(data.message || 'Upgrade to Pro or buy credits to use Virtual Try-On.');
+          setShowPricingModal(true);
+          return;
+        }
         if (!res.ok) throw new Error(data.message || 'Top garment try-on failed');
         finalResult = data.resultImageUrl || data.image_url;
+        latestEntitlement = data.entitlement || null;
 
         // PASS 2: Lower body (sequential chaining for full outfit!)
-        if (bottomItem && tryOnTarget === 'both' && finalResult) {
+        if (willChainPass2 && finalResult) {
           setTryOnStep('Step 2/2: Applying bottom garment over the look...');
 
           const intermediateRes = await fetch(finalResult);
@@ -345,8 +423,14 @@ const OutfitGenerator = () => {
           formData2.append('garmentName', bottomItem.name);
           formData2.append('category', 'lower');
 
+          const pass2Headers = { Authorization: `Bearer ${token}` };
+          if (data.chainToken) {
+            pass2Headers['x-vton-chain-token'] = data.chainToken;
+          }
+
           const res2 = await fetch(`${API_URL}/api/ai/try-on`, {
             method: 'POST',
+            headers: pass2Headers,
             body: formData2,
             signal: controller.signal
           });
@@ -355,6 +439,7 @@ const OutfitGenerator = () => {
           const pass2Result = data2.resultImageUrl || data2.image_url;
           if (res2.ok && pass2Result) {
             finalResult = pass2Result;
+            if (data2.entitlement) latestEntitlement = data2.entitlement;
           } else {
             console.warn('Pass 2 (lower) failed, falling back to Pass 1 result');
           }
@@ -365,7 +450,10 @@ const OutfitGenerator = () => {
         throw new Error('AI server was unable to generate the garment. Please try again.');
       }
 
-      clearTimeout(timeout);
+      if (latestEntitlement) {
+        setEntitlement(latestEntitlement);
+        window.dispatchEvent(new CustomEvent('entitlement_updated', { detail: latestEntitlement }));
+      }
       setVtonResult(finalResult);
 
     } catch (err) {
@@ -376,6 +464,7 @@ const OutfitGenerator = () => {
       }
       console.error(err);
     } finally {
+      if (timeout) clearTimeout(timeout);
       setIsTryingOn(false);
       setTryOnStep('');
     }
@@ -656,13 +745,40 @@ const OutfitGenerator = () => {
                           ))}
                         </div>
                         
-                        {/* VTON Button */}
-                        <button 
-                          onClick={() => setShowVtonModal(true)}
-                          className="w-full flex items-center justify-center gap-2 bg-gradient-to-r from-primary to-neutral-800 text-white px-6 py-4 rounded-2xl font-bold text-sm hover:shadow-xl hover:-translate-y-0.5 active:scale-95 transition-all shadow-md"
-                        >
-                          <Sparkles size={17} /> Virtual Try-On This Look (AI Warp)
-                        </button>
+                        {/* VTON Button & Credit Status */}
+                        <div className="space-y-2.5">
+                          <button 
+                            onClick={openVtonOrPricing}
+                            className="w-full flex items-center justify-center gap-2 bg-gradient-to-r from-primary to-neutral-800 text-white px-6 py-4 rounded-2xl font-bold text-sm hover:shadow-xl hover:-translate-y-0.5 active:scale-95 transition-all shadow-md"
+                          >
+                            <Sparkles size={17} />
+                            <span>
+                              {hasVtonAccess ? 'Virtual Try-On This Look (AI Warp)' : 'Unlock Virtual Try-On (Buy Credits / Pro)'}
+                            </span>
+                          </button>
+
+                          {activeEntitlement && (
+                            <div className="flex items-center justify-between px-3 py-2 bg-white/80 rounded-xl border border-gray-200/70 text-xs">
+                              <span className="inline-flex items-center gap-1.5 font-bold text-gray-700">
+                                {activeEntitlement.isProActive ? (
+                                  <><Crown size={14} className="text-amber-500" /> Pro Unlimited Active</>
+                                ) : (
+                                  <><Zap size={14} className="text-primary" /> {activeEntitlement.credits} Try-On Credit{activeEntitlement.credits === 1 ? '' : 's'} left</>
+                                )}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setPricingPrompt('');
+                                  setShowPricingModal(true);
+                                }}
+                                className="font-extrabold text-primary hover:underline"
+                              >
+                                {activeEntitlement.isProActive ? 'Extend / Top Up' : 'Buy Credits / Pro'}
+                              </button>
+                            </div>
+                          )}
+                        </div>
                       </div>
 
                       <div className="flex-1 w-full grid grid-cols-2 gap-4">
@@ -794,7 +910,7 @@ const OutfitGenerator = () => {
                                   onClick={(e) => {
                                     e.stopPropagation();
                                     handleSelectOutfit(idx);
-                                    setShowVtonModal(true);
+                                    openVtonOrPricing();
                                   }}
                                   className="text-[11px] font-extrabold px-3 py-1.5 bg-gray-100 hover:bg-primary hover:text-white rounded-xl transition-colors text-gray-700"
                                 >
@@ -852,7 +968,25 @@ const OutfitGenerator = () => {
 
               {/* Left Side: Upload */}
               <div className="flex-1 p-10 bg-gray-50 flex flex-col justify-center">
-                <h3 className="text-3xl font-bold mb-2">Virtual Try-On</h3>
+                <div className="flex items-center justify-between gap-2 mb-2">
+                  <h3 className="text-3xl font-bold">Virtual Try-On</h3>
+                  {activeEntitlement && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPricingPrompt('');
+                        setShowPricingModal(true);
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-extrabold bg-white border border-gray-200 text-gray-800 hover:bg-gray-100 transition-colors shadow-2xs"
+                    >
+                      {activeEntitlement.isProActive ? (
+                        <><Crown size={13} className="text-amber-500" /> Pro Active</>
+                      ) : (
+                        <><Zap size={13} className="text-primary" /> {activeEntitlement.credits} Credit{activeEntitlement.credits === 1 ? '' : 's'} · Top Up</>
+                      )}
+                    </button>
+                  )}
+                </div>
                 <p className="text-gray-500 mb-8">Upload a full-body photo to see how this outfit looks on you.</p>
                 
                 <input type="file" accept="image/*" onChange={(e) => {
@@ -1011,6 +1145,15 @@ const OutfitGenerator = () => {
           </motion.div>
         )}
       </AnimatePresence>
+
+      {/* Razorpay Pricing & Credits Modal */}
+      <PricingModal
+        isOpen={showPricingModal}
+        onClose={() => setShowPricingModal(false)}
+        entitlement={activeEntitlement}
+        onEntitlementUpdated={(next) => setEntitlement(next)}
+        promptMessage={pricingPrompt}
+      />
 
     </div>
   );

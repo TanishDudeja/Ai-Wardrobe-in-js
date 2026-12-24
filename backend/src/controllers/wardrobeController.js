@@ -1,141 +1,138 @@
-const Item = require('../models/Item');
 const { supabase, isSupabaseConfigured } = require('../config/supabase');
 
-// @desc    Get wardrobe items (strictly scoped to authenticated user)
+const ALLOWED_CATEGORIES = ['tops', 'bottoms', 'outerwear', 'shoes', 'accessories'];
+
+const normalizeItem = (item) => ({
+  _id: item.id,
+  id: item.id,
+  userId: item.user_id,
+  name: item.name,
+  category: item.category,
+  color: item.color,
+  imageUrl: item.image_url,
+  createdAt: item.created_at,
+  updatedAt: item.updated_at,
+});
+
+const ensureSupabase = (res) => {
+  if (!isSupabaseConfigured()) {
+    res.status(503).json({
+      message: 'Database service is not configured on the server.',
+      code: 'SUPABASE_NOT_CONFIGURED',
+    });
+    return false;
+  }
+  return true;
+};
+
+// @desc    Get authenticated user's wardrobe items from Supabase PostgreSQL
 // @route   GET /api/wardrobe
-// @access  Public / User-scoped
+// @access  Private (Supabase JWT)
 const getItems = async (req, res) => {
+  if (!ensureSupabase(res)) return;
+
   try {
-    const { userId } = req.query;
+    const userId = req.user.id;
+    const { data, error } = await supabase
+      .from('items')
+      .select('*')
+      .eq('user_id', userId)
+      .order('created_at', { ascending: false });
 
-    // If user is not logged in / signed out, return an empty closet!
-    if (!userId) {
-      return res.json([]);
+    if (error) {
+      console.error('Supabase getItems error:', error.message);
+      return res.status(500).json({ message: 'Failed to load wardrobe items.', error: error.message });
     }
 
-    // 1. If Supabase is configured and has user_id, check Supabase
-    if (isSupabaseConfigured()) {
-      try {
-        const { data, error } = await supabase
-          .from('items')
-          .select('*')
-          .eq('user_id', userId)
-          .order('created_at', { ascending: false });
-
-        if (!error && data && data.length > 0) {
-          const normalized = data.map(item => ({
-            _id: item.id,
-            id: item.id,
-            userId: item.user_id,
-            name: item.name,
-            category: item.category,
-            color: item.color,
-            imageUrl: item.image_url || item.imageUrl,
-            createdAt: item.created_at,
-            updatedAt: item.updated_at,
-          }));
-          return res.json(normalized);
-        }
-      } catch (sbErr) {
-        console.warn('Supabase query notice:', sbErr.message);
-      }
-    }
-
-    // 2. Query MongoDB Atlas by userId
-    const items = await Item.find({ userId: userId }).sort({ createdAt: -1 });
-    return res.json(items);
+    return res.json((data || []).map(normalizeItem));
   } catch (error) {
     console.error('Error fetching wardrobe items:', error.message);
-    res.status(500).json({ message: 'Server Error', error: error.message });
+    return res.status(500).json({ message: 'Server Error', error: error.message });
   }
 };
 
-// @desc    Add a new clothing item (must be associated with logged in user)
+// @desc    Add a new clothing item for the authenticated user
 // @route   POST /api/wardrobe
-// @access  Public
+// @access  Private (Supabase JWT)
 const addItem = async (req, res) => {
+  if (!ensureSupabase(res)) return;
+
   try {
-    const { name, category, color, userId } = req.body;
+    const { name, category, color } = req.body;
     const imageUrl = req.file ? req.file.path : req.body.imageUrl;
+    const normalizedCategory = String(category || '').trim().toLowerCase();
 
-    if (!name || !category || !color || !imageUrl) {
-      return res.status(400).json({ message: 'Please provide all required fields, including an image.' });
+    if (!name?.trim() || !normalizedCategory || !color?.trim() || !imageUrl) {
+      return res.status(400).json({
+        message: 'Please provide all required fields, including an image.',
+      });
     }
 
-    if (!userId) {
-      return res.status(401).json({ message: 'Please sign in to add garments to your personal wardrobe.' });
+    if (!ALLOWED_CATEGORIES.includes(normalizedCategory)) {
+      return res.status(400).json({
+        message: `Invalid category. Must be one of: ${ALLOWED_CATEGORIES.join(', ')}.`,
+      });
     }
 
-    // 1. Save into MongoDB Atlas
-    const mongoItem = new Item({
-      name,
-      category: category.toLowerCase(),
-      color,
-      imageUrl,
-      userId,
-    });
-    const savedMongoItem = await mongoItem.save();
+    const { data, error } = await supabase
+      .from('items')
+      .insert([
+        {
+          user_id: req.user.id,
+          name: name.trim(),
+          category: normalizedCategory,
+          color: color.trim(),
+          image_url: imageUrl,
+        },
+      ])
+      .select('*')
+      .single();
 
-    // 2. Also try inserting into Supabase if configured
-    if (isSupabaseConfigured()) {
-      try {
-        await supabase
-          .from('items')
-          .insert([{
-            name,
-            category: category.toLowerCase(),
-            color,
-            image_url: imageUrl,
-            user_id: userId,
-          }]);
-      } catch (sbErr) {
-        console.warn('Supabase dual-insert notice:', sbErr.message);
-      }
+    if (error) {
+      console.error('Supabase addItem error:', error.message);
+      return res.status(500).json({ message: 'Failed to save wardrobe item.', error: error.message });
     }
 
-    return res.status(201).json(savedMongoItem);
+    return res.status(201).json(normalizeItem(data));
   } catch (error) {
     console.error('Error adding wardrobe item:', error.message);
-    res.status(500).json({ message: 'Server Error', error: error.message });
+    return res.status(500).json({ message: 'Server Error', error: error.message });
   }
 };
 
-// @desc    Delete a wardrobe item
+// @desc    Delete a wardrobe item owned by the authenticated user
 // @route   DELETE /api/wardrobe/:id
-// @access  Public
+// @access  Private (Supabase JWT)
 const deleteItem = async (req, res) => {
+  if (!ensureSupabase(res)) return;
+
   try {
     const { id } = req.params;
-    const { userId } = req.query;
-
-    // 1. Delete from MongoDB Atlas
-    const deleteQuery = { _id: id };
-    if (userId) {
-      deleteQuery.userId = userId;
-    }
-    try {
-      await Item.findOneAndDelete(deleteQuery);
-    } catch (mErr) {
-      // id might be Supabase UUID
+    if (!id) {
+      return res.status(400).json({ message: 'Item ID is required.' });
     }
 
-    // 2. Delete from Supabase if configured
-    if (isSupabaseConfigured()) {
-      try {
-        let sbQuery = supabase.from('items').delete().eq('id', id);
-        if (userId) {
-          sbQuery = sbQuery.eq('user_id', userId);
-        }
-        await sbQuery;
-      } catch (sbErr) {
-        // ignore
-      }
+    const { data, error } = await supabase
+      .from('items')
+      .delete()
+      .eq('id', id)
+      .eq('user_id', req.user.id)
+      .select('id')
+      .maybeSingle();
+
+    if (error) {
+      console.error('Supabase deleteItem error:', error.message);
+      return res.status(500).json({ message: 'Failed to delete item.', error: error.message });
     }
 
-    return res.json({ message: 'Item deleted successfully' });
+    if (!data) {
+      return res.status(404).json({ message: 'Item not found or not owned by this user.' });
+    }
+
+    return res.json({ success: true, message: 'Item deleted successfully', id: data.id });
   } catch (error) {
     console.error('Error deleting wardrobe item:', error.message);
-    res.status(500).json({ message: 'Server Error', error: error.message });
+    return res.status(500).json({ message: 'Server Error', error: error.message });
   }
 };
 

@@ -205,14 +205,25 @@ const OutfitGenerator = () => {
   };
 
   useEffect(() => {
-    const fetchClothes = () => {
-      const url = user?.id
-        ? `${API_URL}/api/wardrobe?userId=${encodeURIComponent(user.id)}`
-        : `${API_URL}/api/wardrobe`;
-      fetch(url)
-        .then(res => res.json())
-        .then(data => setAvailableItems(Array.isArray(data) ? data : []))
-        .catch(err => console.error(err));
+    const fetchClothes = async () => {
+      if (!user?.id) {
+        setAvailableItems([]);
+        return;
+      }
+      try {
+        const token = await getAccessToken(session);
+        if (!token) {
+          setAvailableItems([]);
+          return;
+        }
+        const res = await fetch(`${API_URL}/api/wardrobe`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        const data = await res.json().catch(() => []);
+        setAvailableItems(res.ok && Array.isArray(data) ? data : []);
+      } catch (err) {
+        console.error(err);
+      }
     };
 
     fetchClothes();
@@ -220,7 +231,7 @@ const OutfitGenerator = () => {
     const handleWardrobeUpdated = () => fetchClothes();
     window.addEventListener('wardrobe_updated', handleWardrobeUpdated);
     return () => window.removeEventListener('wardrobe_updated', handleWardrobeUpdated);
-  }, [user?.id]);
+  }, [user?.id, session]);
 
   useEffect(() => {
     if (!user?.id) return;

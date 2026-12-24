@@ -4,6 +4,7 @@ import ItemCard from './ItemCard';
 import { UploadCloud, X, Loader2, Search, SlidersHorizontal, Grid3X3, LayoutList, Sparkles, Lock } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useAuth } from '../../auth/context/AuthContext';
+import { getAccessToken } from '../../payments/utils/razorpay';
 
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000';
 
@@ -11,9 +12,10 @@ const CATEGORIES = ['All', 'Tops', 'Bottoms', 'Outerwear', 'Shoes'];
 const SORT_OPTIONS = ['Newest First', 'Oldest First', 'Name A-Z', 'Name Z-A'];
 
 const WardrobeGrid = ({ onSelectItem }) => {
-  const { user } = useAuth();
+  const { user, session } = useAuth();
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [fetchError, setFetchError] = useState('');
   const [showUpload, setShowUpload] = useState(false);
   const [activeFilter, setActiveFilter] = useState('All');
   const [searchQuery, setSearchQuery] = useState('');
@@ -36,17 +38,29 @@ const WardrobeGrid = ({ onSelectItem }) => {
   const fetchItems = async () => {
     try {
       setLoading(true);
+      setFetchError('');
       if (!user?.id) {
         setItems([]);
         setLoading(false);
         return;
       }
-      const url = `${API_URL}/api/wardrobe?userId=${encodeURIComponent(user.id)}`;
-      const res = await fetch(url);
-      const data = await res.json();
+      const token = await getAccessToken(session);
+      if (!token) {
+        setItems([]);
+        setLoading(false);
+        return;
+      }
+      const res = await fetch(`${API_URL}/api/wardrobe`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.message || 'Failed to load wardrobe items.');
+      }
       setItems(Array.isArray(data) ? data : []);
     } catch (error) {
       console.error('Failed to fetch wardrobe:', error);
+      setFetchError(error.message || 'Failed to load your wardrobe.');
       setItems([]);
     } finally {
       setLoading(false);
@@ -66,7 +80,7 @@ const WardrobeGrid = ({ onSelectItem }) => {
       window.removeEventListener('open_upload_modal', handleOpenUpload);
       window.removeEventListener('wardrobe_updated', handleWardrobeUpdated);
     };
-  }, [user?.id]);
+  }, [user?.id, session?.access_token]);
 
   const handleFileChange = (e) => {
     const selected = e.target.files[0];
@@ -92,20 +106,26 @@ const WardrobeGrid = ({ onSelectItem }) => {
     formData.append('name', name);
     formData.append('category', category);
     formData.append('color', color);
-    if (user?.id) {
-      formData.append('userId', user.id);
-    }
     try {
-      const res = await fetch(`${API_URL}/api/wardrobe`, { method: 'POST', body: formData });
+      const token = await getAccessToken(session);
+      if (!token) {
+        setUploadError('Please sign in again before uploading.');
+        return;
+      }
+      const res = await fetch(`${API_URL}/api/wardrobe`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+        body: formData,
+      });
       if (res.ok) {
         setShowUpload(false);
         setFile(null); setPreviewUrl(null); setName(''); setCategory(''); setColor('');
         fetchItems();
       } else {
-        const err = await res.json();
+        const err = await res.json().catch(() => ({}));
         setUploadError(err.message || 'Upload failed');
       }
-    } catch (error) {
+    } catch {
       setUploadError('Network error. Please try again.');
     } finally {
       setIsUploading(false);
@@ -114,7 +134,17 @@ const WardrobeGrid = ({ onSelectItem }) => {
 
   const handleDelete = async (id) => {
     try {
-      await fetch(`${API_URL}/api/wardrobe/${id}`, { method: 'DELETE' });
+      const token = await getAccessToken(session);
+      if (!token) return;
+      const res = await fetch(`${API_URL}/api/wardrobe/${id}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        console.error('Delete failed:', err.message || res.status);
+        return;
+      }
       setItems(prev => prev.filter(i => i._id !== id));
     } catch (err) {
       console.error('Delete failed:', err);
@@ -342,6 +372,11 @@ const WardrobeGrid = ({ onSelectItem }) => {
         </div>
 
         {/* Grid / List */}
+        {fetchError && (
+          <div className="mb-6 p-4 rounded-2xl bg-red-50 border border-red-200 text-red-600 text-sm font-medium">
+            {fetchError}
+          </div>
+        )}
         {loading ? (
           <div className="flex flex-col items-center justify-center h-64 gap-4">
             <div className="w-12 h-12 border-4 border-gray-200 border-t-primary rounded-full animate-spin" />

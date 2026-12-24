@@ -26,23 +26,23 @@ const HorizontalScrollCarousel = () => {
             </div>
           </div>
 
-          {/* Card 2: Visual Matching */}
+          {/* Card 2: Smart Matching */}
           <div className="group relative h-[450px] w-[600px] overflow-hidden bg-neutral-200 rounded-3xl">
             <div className="absolute inset-0 bg-[url('https://images.unsplash.com/photo-1558769132-cb1aea458c5e?auto=format&fit=crop&q=80&w=1200')] bg-cover bg-center transition-transform duration-500 group-hover:scale-110"></div>
             <div className="absolute inset-0 bg-gradient-to-t from-black/80 to-transparent"></div>
             <div className="absolute bottom-0 p-10 text-white">
-              <h3 className="text-4xl font-bold mb-4">2. Visual Matching</h3>
-              <p className="text-lg text-neutral-300">Powered by FashionCLIP. Our AI calculates mathematical embeddings of your clothes to find pieces that visually complement each other.</p>
+              <h3 className="text-4xl font-bold mb-4">2. Smart Matching</h3>
+              <p className="text-lg text-neutral-300">Our rule-based scoring engine ranks your garments by occasion, formality, and color harmony to curate balanced outfits without hallucinations.</p>
             </div>
           </div>
 
-          {/* Card 3: Contextual Styling */}
+          {/* Card 3: Contextual Styling & Try-On */}
           <div className="group relative h-[450px] w-[600px] overflow-hidden bg-neutral-200 rounded-3xl">
             <div className="absolute inset-0 bg-[url('https://images.unsplash.com/photo-1490481651871-ab68de25d43d?auto=format&fit=crop&q=80&w=1200')] bg-cover bg-center transition-transform duration-500 group-hover:scale-110"></div>
             <div className="absolute inset-0 bg-gradient-to-t from-black/80 to-transparent"></div>
             <div className="absolute bottom-0 p-10 text-white">
-              <h3 className="text-4xl font-bold mb-4">3. Contextual Styling</h3>
-              <p className="text-lg text-neutral-300">LLaMA 3 acts as your personal stylist. It considers the occasion, season, and your preferences to pick the absolute perfect outfit.</p>
+              <h3 className="text-4xl font-bold mb-4">3. Styling & Virtual Try-On</h3>
+              <p className="text-lg text-neutral-300">Groq LPUs explain why each look works, and multi-engine AI diffusion (Kwai-Kolors, IDM-VTON, OOTDiffusion) lets you preview full outfits on yourself.</p>
             </div>
           </div>
 

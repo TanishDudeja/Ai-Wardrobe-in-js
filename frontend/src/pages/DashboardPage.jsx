@@ -2,6 +2,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { Menu, X, Shirt, Sparkles, Grid, Settings as SettingsIcon, User, LogOut, ChevronDown, CheckCircle2, ShieldCheck, PlusCircle } from 'lucide-react';
 import { useAuth } from '../features/auth/context/AuthContext';
+import { getAccessToken } from '../features/payments/utils/razorpay';
 import Sidebar from '../features/wardrobe/components/Sidebar';
 import WardrobeGrid from '../features/wardrobe/components/WardrobeGrid';
 import ItemDetails from '../features/wardrobe/components/ItemDetails';
@@ -9,7 +10,7 @@ import OutfitGenerator from '../features/generator/components/OutfitGenerator';
 import SettingsView from '../features/wardrobe/components/SettingsView';
 
 const DashboardPage = () => {
-  const { user, signOut } = useAuth();
+  const { user, session, signOut } = useAuth();
   const [selectedItem, setSelectedItem] = useState(null);
   const [activeTab, setActiveTab] = useState('closet'); // 'closet' | 'outfits' | 'settings'
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
@@ -32,10 +33,17 @@ const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000';
   // Handle deletion of an item
   const handleDeleteItem = async (id) => {
     try {
-      const url = user?.id
-        ? `${API_URL}/api/wardrobe/${id}?userId=${encodeURIComponent(user.id)}`
-        : `${API_URL}/api/wardrobe/${id}`;
-      await fetch(url, { method: 'DELETE' });
+      const token = await getAccessToken(session);
+      if (!token) return;
+      const res = await fetch(`${API_URL}/api/wardrobe/${id}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        console.error('Delete error:', err.message || res.status);
+        return;
+      }
       setSelectedItem(null);
       window.dispatchEvent(new Event('wardrobe_updated'));
     } catch (err) {

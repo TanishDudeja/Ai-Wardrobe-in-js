@@ -308,13 +308,13 @@ const SettingsView = () => {
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" /> Connected
                 </span>
               </div>
-              <h3 className="text-lg font-bold text-gray-900 mb-1">Supabase PostgreSQL & MongoDB</h3>
+              <h3 className="text-lg font-bold text-gray-900 mb-1">Supabase PostgreSQL</h3>
               <p className="text-xs text-gray-500 leading-relaxed">
-                Dual cloud databases managing wardrobe items, relational tables, authenticated sessions, and timestamps.
+                Single source of truth managing wardrobe items, authenticated users, billing entitlements, and payment logs with Row Level Security.
               </p>
             </div>
             <div className="mt-5 pt-4 border-t border-gray-50 flex justify-between items-center text-xs text-gray-400">
-              <span>Cluster: Supabase & Atlas</span>
+              <span>Database: PostgreSQL (RLS)</span>
               <span>Status: Live Pool</span>
             </div>
           </div>

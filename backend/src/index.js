@@ -4,14 +4,11 @@ const dotenv = require('dotenv');
 dotenv.config({ path: './.env' });
 
 const cors = require('cors');
-const connectDB = require('./config/db');
+const { isSupabaseConfigured } = require('./config/supabase');
 const wardrobeRoutes = require('./routes/wardrobeRoutes');
 const aiRoutes = require('./routes/aiRoutes');
 const authRoutes = require('./routes/authRoutes');
 const paymentRoutes = require('./routes/paymentRoutes');
-
-// Connect to database
-connectDB();
 
 const app = express();
 
@@ -29,12 +26,15 @@ app.use('/api/payments', paymentRoutes);
 
 // Health check endpoint
 app.get('/api/health', (req, res) => {
-  res.status(200).json({ status: 'API is running' });
+  res.status(200).json({
+    status: 'API is running',
+    database: isSupabaseConfigured() ? 'supabase' : 'unconfigured',
+  });
 });
 
 // Global error handler
 app.use((err, req, res, next) => {
-  console.error("Global Error Handler caught:", err);
+  console.error('Global Error Handler caught:', err);
   res.status(500).json({ message: 'Internal Server Error', error: err.message || err });
 });
 
